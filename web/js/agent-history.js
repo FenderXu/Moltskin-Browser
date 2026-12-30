@@ -720,38 +720,188 @@ if ($("agentInputModeSelect")) {
     },
   ];
 
-  const ROUNDS_OPTIONS = [
-    {
-      value: "20",
-      icon: "#i-layers",
-      title: "20 轮",
-      badge: "",
-      desc: "适合常规浏览、查询与单步操作，稳健省 Token",
-    },
-    {
-      value: "40",
-      icon: "#i-layers",
-      title: "40 轮",
-      badge: "默认",
-      desc: "适合多页面跳转、批量填表与完整发帖流程",
-    },
-    {
-      value: "60",
-      icon: "#i-layers",
-      title: "60 轮",
-      badge: "",
-      desc: "适合长链路运营、多窗口协同与连续素材处理",
-    },
-    {
-      value: "100",
-      icon: "#i-bolt",
-      title: "100 轮",
-      badge: "",
-      desc: "深度长任务托管上限，连续失败仍会自动熔断保护",
-    },
+  const REASONING_STOPS = [
+    { value: "off", label: "关闭", title: "关闭思考", desc: "直出不推理 · 延迟最低", barH: 3 },
+    { value: "low", label: "低", title: "轻量思考", desc: "简短审题 · 快速响应", barH: 9 },
+    { value: "medium", label: "中", title: "均衡思考", desc: "常规多步 · 速度兼顾", barH: 15 },
+    { value: "high", label: "高", title: "深度推演", desc: "复杂页面与异常排错", barH: 22 },
+    { value: "xhigh", label: "极高", title: "极限推理", desc: "满血预算 · 长链攻坚", barH: 29 },
   ];
 
+  function reasoningStopIndex(effort) {
+    const idx = REASONING_STOPS.findIndex((s) => s.value === effort);
+    return idx >= 0 ? idx : 2; // neutral center index when `auto`
+  }
+
+  let _rsSpringRaf = 0;
+  let _rsAnimPos = 2; // continuous 0..4 stage index for the gliding selector plate
+  let _rsTargetPos = 2;
+  let _rsVel = 0;
+  let _rsDragging = false;
+  let _rsDragVal = "";
+
+  function _stopReasoningAnim() {
+    if (_rsSpringRaf) {
+      cancelAnimationFrame(_rsSpringRaf);
+      _rsSpringRaf = 0;
+    }
+    _rsVel = 0;
+  }
+
+  function _applyRsDeckDom(pos) {
+    _rsAnimPos = pos;
+    const trackWrap = $("agentRsTrack");
+    const card = $("agentReasoningCard");
+    if (!trackWrap || !card) return;
+    trackWrap.style.setProperty("--rs-pos", pos.toFixed(4));
+    const isAuto = card.classList.contains("is-auto");
+    const nearest = Math.max(0, Math.min(REASONING_STOPS.length - 1, Math.round(pos)));
+    card.querySelectorAll(".ag-rs-stage").forEach((btn, i) => {
+      const lit = !isAuto && i > 0 && i <= nearest;
+      const current = !isAuto && i === nearest;
+      btn.classList.toggle("is-lit", lit);
+      btn.classList.toggle("is-active", current);
+      btn.setAttribute("aria-pressed", String(current));
+    });
+  }
+
+  function _driveRsSpring({ immediate = false } = {}) {
+    if (immediate || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      if (_rsSpringRaf) {
+        cancelAnimationFrame(_rsSpringRaf);
+        _rsSpringRaf = 0;
+      }
+      _rsVel = 0;
+      _applyRsDeckDom(_rsTargetPos);
+      return;
+    }
+    if (_rsSpringRaf) return;
+    let last = performance.now();
+    const step = (now) => {
+      const trackWrap = $("agentRsTrack");
+      if (!trackWrap || pop.hidden) {
+        _rsSpringRaf = 0;
+        return;
+      }
+      const dt = Math.min(0.032, Math.max(0.004, (now - last) / 1000));
+      last = now;
+      const stiffness = _rsDragging ? 640 : 380;
+      const damping = _rsDragging ? 46 : 30;
+      const force = (_rsTargetPos - _rsAnimPos) * stiffness - _rsVel * damping;
+      _rsVel += force * dt;
+      const maxI = REASONING_STOPS.length - 1;
+      const next = Math.max(0, Math.min(maxI, _rsAnimPos + _rsVel * dt));
+      if (!_rsDragging && Math.abs(_rsTargetPos - next) < 0.003 && Math.abs(_rsVel) < 0.02) {
+        _rsVel = 0;
+        _applyRsDeckDom(_rsTargetPos);
+        _rsSpringRaf = 0;
+        return;
+      }
+      _applyRsDeckDom(next);
+      _rsSpringRaf = requestAnimationFrame(step);
+    };
+    _rsSpringRaf = requestAnimationFrame(step);
+  }
+
+  function buildReasoningSliderHtml() {
+    const cur = String(agentState.reasoningEffort || "auto");
+    const isAuto = cur === "auto";
+    const idx = reasoningStopIndex(cur);
+    const stop = REASONING_STOPS[idx];
+    const title = isAuto ? "自动适配" : stop.title;
+    const desc = isAuto ? "跟随所选模型原生默认" : stop.desc;
+
+    _rsAnimPos = idx;
+    _rsTargetPos = idx;
+    _rsVel = 0;
+
+    const stagesHtml = REASONING_STOPS.map((s, i) => {
+      const active = !isAuto && i === idx;
+      const lit = !isAuto && i > 0 && i <= idx;
+      return `
+        <button type="button" class="ag-rs-stage${lit ? " is-lit" : ""}${active ? " is-active" : ""}${i === 0 ? " is-off-stage" : ""}" data-rs-stop="${esc(s.value)}" data-stage-i="${i}" aria-pressed="${active}">
+          <span class="ag-rs-col-wrap" aria-hidden="true">
+            <span class="ag-rs-col" style="--col-h:${s.barH}px"></span>
+          </span>
+          <span class="ag-rs-stage-lbl">${esc(s.label)}</span>
+        </button>`;
+    }).join("");
+
+    return `
+      <div class="ag-rs-card${isAuto ? " is-auto" : ""}" id="agentReasoningCard" data-idx="${idx}" data-effort="${esc(cur)}">
+        <div class="ag-rs-top">
+          <span class="ag-rs-kicker">思考深度</span>
+          <button type="button" class="ag-rs-auto-pill${isAuto ? " is-on" : ""}" data-rs-reset="1" aria-pressed="${isAuto}" title="跟随当前模型原生默认思考深度">
+            <i class="ag-rs-auto-dot" aria-hidden="true"></i>
+            <span>${isAuto ? "自动默认" : "恢复自动"}</span>
+          </button>
+        </div>
+
+        <div class="ag-rs-readout" id="agentRsReadout">
+          <strong class="ag-rs-title" id="agentRsTitle">${esc(title)}</strong>
+          <span class="ag-rs-desc" id="agentRsSub">${esc(desc)}</span>
+        </div>
+
+        <div class="ag-rs-deck-wrap" id="agentRsTrack" style="--rs-pos:${idx}" role="slider" tabindex="0" aria-label="思考深度" aria-valuemin="0" aria-valuemax="${REASONING_STOPS.length - 1}" aria-valuenow="${idx}" aria-valuetext="${esc(title)}">
+          <div class="ag-rs-rail">
+            <div class="ag-rs-thumb" id="agentRsThumb" aria-hidden="true"></div>
+            <div class="ag-rs-stages">${stagesHtml}</div>
+          </div>
+          <input type="range" class="ag-rs-range" id="agentRsRange" min="0" max="${REASONING_STOPS.length - 1}" step="1" value="${idx}" tabindex="-1" aria-hidden="true">
+        </div>
+      </div>`;
+  }
+
+  function updateReasoningPopoverVisual(effort, { rawPos = null } = {}) {
+    const card = $("agentReasoningCard");
+    if (!card) return;
+    const prevEffort = card.dataset.effort || "";
+    const prevIdx = Number(card.dataset.idx ?? 2);
+    const isAuto = effort === "auto";
+    const idx = reasoningStopIndex(effort);
+    const stop = REASONING_STOPS[idx];
+    const title = isAuto ? "自动适配" : stop.title;
+    const desc = isAuto ? "跟随所选模型原生默认" : stop.desc;
+    const targetPos = rawPos !== null ? Math.max(0, Math.min(REASONING_STOPS.length - 1, rawPos)) : idx;
+
+    card.classList.toggle("is-auto", isAuto);
+    card.dataset.idx = String(idx);
+    card.dataset.effort = effort;
+
+    const titleEl = $("agentRsTitle");
+    const subEl = $("agentRsSub");
+    const readoutEl = $("agentRsReadout");
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = desc;
+    if (readoutEl && prevEffort && prevEffort !== effort) {
+      const dirClass = idx >= prevIdx ? "is-shift-up" : "is-shift-down";
+      readoutEl.classList.remove("is-shift-up", "is-shift-down");
+      void readoutEl.offsetWidth;
+      readoutEl.classList.add(dirClass);
+    }
+
+    const autoBtn = card.querySelector("[data-rs-reset]");
+    if (autoBtn) {
+      autoBtn.classList.toggle("is-on", isAuto);
+      autoBtn.setAttribute("aria-pressed", String(isAuto));
+      const lbl = autoBtn.querySelector("span");
+      if (lbl) lbl.textContent = isAuto ? "自动默认" : "恢复自动";
+    }
+
+    const trackWrap = $("agentRsTrack");
+    if (trackWrap) {
+      trackWrap.setAttribute("aria-valuenow", String(idx));
+      trackWrap.setAttribute("aria-valuetext", title);
+    }
+    const rangeEl = $("agentRsRange");
+    if (rangeEl) rangeEl.value = String(idx);
+
+    _rsTargetPos = targetPos;
+    _driveRsSpring({ immediate: false });
+  }
+
   function closeComposerPop() {
+    _stopReasoningAnim();
     if (!openKind && pop.hidden) return;
     openKind = "";
     pop.hidden = true;
@@ -837,16 +987,6 @@ if ($("agentInputModeSelect")) {
     return `<div class="ag-cpop-head">${esc(headerTitle)}</div><div class="ag-cpop-opts">${items}</div>`;
   }
 
-  function buildMaxRoundsMenuHtml() {
-    const cur = String(agentState.maxToolRounds || 40);
-    return buildRichModeMenuHtml("单轮最大工具执行轮次", ROUNDS_OPTIONS, cur, "data-cpop-rounds")
-      + `<div class="ag-cpop-foot ag-cpop-rounds-foot">
-           <span class="ag-cpop-custom-lbl">自定义 (5–100)</span>
-           <input type="number" class="ag-cpop-custom-input" id="agentRoundsCustomInput" min="5" max="100" step="1" value="${esc(cur)}" aria-label="自定义轮次上限">
-           <button type="button" class="btn small primary" data-cpop-rounds-apply="1">应用</button>
-         </div>`;
-  }
-
   function openComposerPop(kind, triggerBtn) {
     if (openKind === kind && !pop.hidden) {
       closeComposerPop();
@@ -863,15 +1003,15 @@ if ($("agentInputModeSelect")) {
     } else if (kind === "execMode") {
       const cur = ["confirm_account", "confirm_publish", "auto"].includes(agentState.mode) ? agentState.mode : "confirm_account";
       pop.innerHTML = buildRichModeMenuHtml("安全执行权限", EXEC_OPTIONS, cur, "data-cpop-exec");
-    } else if (kind === "maxRounds") {
-      pop.innerHTML = buildMaxRoundsMenuHtml();
+    } else if (kind === "reasoning") {
+      pop.innerHTML = buildReasoningSliderHtml();
     }
     pop.hidden = false;
 
     // Align horizontally over the clicked trigger while clamping cleanly inside the composer box.
     const boxRect = box.getBoundingClientRect();
     const btnRect = triggerBtn.getBoundingClientRect();
-    const popW = pop.offsetWidth || 268;
+    const popW = pop.offsetWidth || 274;
     if (kind === "model") {
       pop.style.left = "8px";
       pop.style.right = "auto";
@@ -936,46 +1076,134 @@ if ($("agentInputModeSelect")) {
       }
       return;
     }
-    const roundsBtn = e.target.closest("[data-cpop-rounds]");
-    if (roundsBtn) {
-      const val = roundsBtn.dataset.cpopRounds;
-      closeComposerPop();
-      window.saveAgentMaxToolRounds?.(val);
+    const rsStopBtn = e.target.closest("[data-rs-stop]");
+    if (rsStopBtn) {
+      if (Date.now() - _rsLastPointerUpAt < 120) return;
+      const val = rsStopBtn.dataset.rsStop;
+      updateReasoningPopoverVisual(val);
+      window.saveAgentReasoningEffort?.(val, { silent: true });
       return;
     }
-    const roundsApply = e.target.closest("[data-cpop-rounds-apply]");
-    if (roundsApply) {
-      const inp = $("agentRoundsCustomInput");
-      if (inp) {
-        Promise.resolve(window.saveAgentMaxToolRounds?.(inp.value)).then((ok) => {
-          if (ok) closeComposerPop();
-        });
-      }
+    const rsResetBtn = e.target.closest("[data-rs-reset]");
+    if (rsResetBtn) {
+      updateReasoningPopoverVisual("auto");
+      window.saveAgentReasoningEffort?.("auto", { silent: true });
+      return;
     }
   });
+
+  // Real-time continuous scrub-drag & click across the 5-stage tactile depth deck
+  let _rsLastPointerUpAt = 0;
+
+  function _rsMetricsFromPointer(clientX) {
+    const track = $("agentRsTrack");
+    if (!track) return null;
+    const rect = track.getBoundingClientRect();
+    const pad = 5;
+    const gap = 4;
+    const count = REASONING_STOPS.length;
+    const innerW = Math.max(1, rect.width - pad * 2);
+    const colW = (innerW - gap * (count - 1)) / count;
+    const step = Math.max(1, colW + gap);
+    const firstCenter = rect.left + pad + colW / 2;
+    const rawPos = Math.max(0, Math.min(count - 1, (clientX - firstCenter) / step));
+    const nearestIdx = Math.round(rawPos);
+    const magnetized = Math.abs(rawPos - nearestIdx) < 0.22
+      ? rawPos + (nearestIdx - rawPos) * 0.42
+      : rawPos;
+    return { pos: magnetized, idx: nearestIdx, effort: REASONING_STOPS[nearestIdx].value };
+  }
+
+  pop.addEventListener("pointermove", (e) => {
+    if (!_rsDragging) return;
+    const m = _rsMetricsFromPointer(e.clientX);
+    if (!m) return;
+    _rsDragVal = m.effort;
+    updateReasoningPopoverVisual(m.effort, { rawPos: m.pos });
+  });
+
+  pop.addEventListener("pointerdown", (e) => {
+    const track = e.target.closest("#agentRsTrack");
+    if (!track) return;
+    e.preventDefault();
+    _rsDragging = true;
+    track.classList.add("is-dragging");
+    try { track.setPointerCapture(e.pointerId); } catch (_) {}
+    const m = _rsMetricsFromPointer(e.clientX);
+    if (m) {
+      _rsDragVal = m.effort;
+      updateReasoningPopoverVisual(m.effort, { rawPos: m.pos });
+    }
+  });
+
+  function _finishRsDrag(e) {
+    if (!_rsDragging) return;
+    _rsDragging = false;
+    _rsLastPointerUpAt = Date.now();
+    const track = $("agentRsTrack");
+    if (track) {
+      track.classList.remove("is-dragging");
+      if (e && typeof e.pointerId === "number") {
+        try { track.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+    }
+    const finalEffort = _rsDragVal || (REASONING_STOPS[Number($("agentReasoningCard")?.dataset.idx || 2)]?.value || "medium");
+    _rsDragVal = "";
+    updateReasoningPopoverVisual(finalEffort);
+    window.saveAgentReasoningEffort?.(finalEffort, { silent: true });
+  }
+
+  pop.addEventListener("pointerup", _finishRsDrag);
+  pop.addEventListener("pointercancel", _finishRsDrag);
 
   pop.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target && e.target.id === "agentRoundsCustomInput") {
+    const track = e.target.closest("#agentRsTrack");
+    if (!track) return;
+    const card = $("agentReasoningCard");
+    const curEffort = card?.dataset.effort || "auto";
+    let idx = reasoningStopIndex(curEffort);
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
       e.preventDefault();
-      Promise.resolve(window.saveAgentMaxToolRounds?.(e.target.value)).then((ok) => {
-        if (ok) closeComposerPop();
-      });
+      idx = Math.min(REASONING_STOPS.length - 1, curEffort === "auto" ? 2 : idx + 1);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      idx = Math.max(0, curEffort === "auto" ? 2 : idx - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      idx = 0;
+    } else if (e.key === "End") {
+      e.preventDefault();
+      idx = REASONING_STOPS.length - 1;
+    } else {
+      return;
+    }
+    const nextVal = REASONING_STOPS[idx].value;
+    updateReasoningPopoverVisual(nextVal, { burst: true });
+    window.saveAgentReasoningEffort?.(nextVal, { silent: true });
+  });
+
+  pop.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "agentRsRange") {
+      const idx = Math.max(0, Math.min(REASONING_STOPS.length - 1, Number(e.target.value) || 0));
+      updateReasoningPopoverVisual(REASONING_STOPS[idx].value, { burst: true });
     }
   });
 
-  window.openAgentRoundsPopover = () => {
-    const btn = $("agentRoundsBtn");
-    if (!btn) return;
-    if (openKind !== "maxRounds" || pop.hidden) {
-      openComposerPop("maxRounds", btn);
+  pop.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "agentRsRange") {
+      const idx = Math.max(0, Math.min(REASONING_STOPS.length - 1, Number(e.target.value) || 0));
+      const val = REASONING_STOPS[idx].value;
+      updateReasoningPopoverVisual(val, { burst: false });
+      window.saveAgentReasoningEffort?.(val, { silent: true });
     }
-    setTimeout(() => {
-      const inp = $("agentRoundsCustomInput");
-      if (inp) {
-        inp.focus();
-        inp.select();
-      }
-    }, 30);
+  });
+
+  window.openAgentReasoningPopover = () => {
+    const btn = $("agentReasoningBtn");
+    if (!btn) return;
+    if (openKind !== "reasoning" || pop.hidden) {
+      openComposerPop("reasoning", btn);
+    }
   };
 
   document.addEventListener("click", (e) => {
