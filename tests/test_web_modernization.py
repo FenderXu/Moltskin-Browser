@@ -194,3 +194,16 @@ def test_modern_css_and_workbench_timeout_primitives():
         tmp.write(js_blocks[0])
         tmp.flush()
         subprocess.run(["node", "--check", tmp.name], check=True)
+
+
+def test_proxy_batch_import_preview_theme_tokens_and_dark_overrides():
+    """Bulk proxy import preview cards/badges must follow theme tokens instead of hardcoded white/light fills."""
+    modals_css = (WEB_DIR / "styles" / "modals.css").read_text(encoding="utf-8")
+
+    assert re.search(r"\.proxy-import \.preview-list\s*\{[^}]*background:\s*var\(--panel\)", modals_css)
+    assert not re.search(r"\.proxy-import[^\{]*\{[^}]*background:\s*(?:white|#fff|#ffffff)\b", modals_css)
+
+    assert ':root[data-mode="dark"] .proxy-import .preview-list' in modals_css
+    assert ':root[data-mode="dark"] .proxy-import .preview-empty' in modals_css
+    for status in ("valid", "duplicate", "invalid"):
+        assert f':root[data-mode="dark"] .proxy-import .{status}' in modals_css

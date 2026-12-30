@@ -1484,6 +1484,35 @@ def test_dark_mode_proxy_box_and_ui_mode_sync(panel, data_dir):
     assert (data_dir / "panel_ui_mode").read_text(encoding="utf-8").strip() == "dark"
 
 
+def test_dark_mode_bulk_proxy_preview_matches_dark_panel(panel, data_dir):
+    panel.wait_for_function("() => !state.loading && !dashboardLoading")
+    panel.evaluate("() => window.MoltskinAppearance.setMode('dark')")
+    panel.wait_for_function("() => document.documentElement.getAttribute('data-mode') === 'dark'")
+    panel.locator('a[href="#/proxies"]').click()
+    panel.locator("#bulkProxyBtn").click()
+    expect(panel.locator("#bulkProxyMask")).to_be_visible()
+
+    # Empty preview state must not render a white card in dark mode
+    empty_bg = panel.eval_on_selector(".proxy-import .preview-empty", "el => getComputedStyle(el).backgroundColor")
+    assert empty_bg == "rgb(22, 29, 39)", f"Unexpected dark mode empty preview bg: {empty_bg}"
+
+    panel.locator("#bulkProxyText").fill("127.0.0.1:19201\nbad-line\n127.0.0.1:19202")
+    expect(panel.locator("#bulkProxyPreview")).to_be_visible()
+    panel.locator("#bulkProxyText").fill("socks5://127.0.0.1:19201\nsocks5://127.0.0.1:19201\nbad-line")
+    expect(panel.locator("#bulkProxyCounts")).to_contain_text("重复 1 条")
+
+    bg = panel.eval_on_selector(".proxy-import .preview-list", "el => getComputedStyle(el).backgroundColor")
+    assert bg == "rgb(22, 29, 39)", f"Unexpected dark mode preview list bg: {bg}"
+
+    for cls, fg in (("valid", "rgb(134, 239, 172)"), ("duplicate", "rgb(252, 211, 77)"), ("invalid", "rgb(252, 165, 165)")):
+        color, pill_bg = panel.eval_on_selector(
+            f".proxy-import .row-status.{cls}",
+            "el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]",
+        )
+        assert color == fg, f"Unexpected dark mode {cls} status color: {color}"
+        assert pill_bg.startswith("rgba("), f"{cls} status pill should use a dark translucent tint, got {pill_bg}"
+
+
 def test_calendar_review_requires_explicit_versioned_decision_without_dispatch(builtin_plugins, panel):
     from moltskin.services.core import db, social_ops
 
