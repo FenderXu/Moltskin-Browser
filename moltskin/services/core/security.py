@@ -60,6 +60,7 @@ _PROFILE_ID_KEYS = frozenset({
     "browserId",
     "browserIds",
     "user_id",
+    "containerId",
 })
 _GENERIC_ID_ACL_PREFIXES = (
     "/api/v1/profiles/batch",
@@ -82,6 +83,8 @@ _GLOBAL_ROUTES_DENIED_FOR_PROFILE_ACL = frozenset({
     ("POST", "/api/v1/compat/adspower/api/v1/user/create"),
     ("POST", "/api/v1/compat/adspower/api/v1/group/create"),
     ("POST", "/api/v1/compat/adspower/api/v1/group/update"),
+    ("POST", "/api/v1/compat/hubstudio/api/v1/env/create"),
+    ("POST", "/api/v1/compat/hubstudio/api/v1/group/create"),
 })
 # Global resource prefixes where a profile-scoped token MUST ALWAYS be denied on any mutation,
 # REGARDLESS of whether the caller smuggles a whitelisted `profile_id` in query/body (Issue #153).
@@ -706,6 +709,8 @@ def required_scope_for_request(method: str, path: str) -> str:
         or path in (
             "/api/v1/compat/adspower/api/v1/browser/start",
             "/api/v1/compat/adspower/api/v1/browser/active",
+            "/api/v1/compat/hubstudio/api/v1/browser/start",
+            "/api/v1/compat/hubstudio/api/v1/browser/all-browser-status",
         )
     ):
         return "evaluate"
@@ -722,6 +727,13 @@ def required_scope_for_request(method: str, path: str) -> str:
         if path == "/api/v1/compat/adspower/config":
             return "read-only" if is_read else "admin"
         if path == "/api/v1/compat/adspower/config-status" and is_read:
+            return "read-only"
+        return "browser-control"
+
+    if path.startswith("/api/v1/compat/hubstudio/"):
+        if path == "/api/v1/compat/hubstudio/config":
+            return "read-only" if is_read else "admin"
+        if path == "/api/v1/compat/hubstudio/status" and is_read:
             return "read-only"
         return "browser-control"
 

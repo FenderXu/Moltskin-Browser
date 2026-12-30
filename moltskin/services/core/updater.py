@@ -150,6 +150,30 @@ def get_update_channel_info(
         or (bundle_id and bundle_id != DEFAULT_OSS_BUNDLE_ID)
     )
     custom_api_url = (api_url or os.environ.get("MOLTSKIN_UPDATE_API_URL") or "").strip()
+    privacy_blocked = False
+    try:
+        from . import db as _db
+
+        privacy_blocked = bool(
+            _db.get_setting("offline_privacy_mode", False)
+            or _db.get_setting("disable_update_checks", False)
+        )
+    except Exception:  # noqa: BLE001 - settings DB may not be initialized in isolated unit tests
+        privacy_blocked = False
+
+    if privacy_blocked:
+        return {
+            "bundle": bundle,
+            "bundle_id": bundle_id or DEFAULT_OSS_BUNDLE_ID,
+            "bundled_extensions": sorted(bundled_exts),
+            "loaded_extensions": sorted(loaded_ext_ids),
+            "update_channel": "offline-blocked",
+            "custom_api_url": custom_api_url,
+            "channel_isolated": True,
+            "privacy_blocked": True,
+            "message": "已开启离线隐私/禁用更新检查护栏，已阻断外部版本检查请求。",
+        }
+
     channel_isolated = bool(custom_edition and not custom_api_url)
     return {
         "bundle": bundle,
@@ -159,6 +183,7 @@ def get_update_channel_info(
         "update_channel": "custom" if custom_edition else "oss",
         "custom_api_url": custom_api_url,
         "channel_isolated": channel_isolated,
+        "privacy_blocked": False,
         "message": _CUSTOM_CHANNEL_BLOCK_MSG if channel_isolated else "",
     }
 

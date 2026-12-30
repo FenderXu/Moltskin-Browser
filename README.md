@@ -44,6 +44,22 @@
 
 ---
 
+> ### Fork & Derivative Enhancements (Based on [`yushui2022/Moltskin-Browser`](https://github.com/yushui2022/Moltskin-Browser))
+>
+> **Notice**: This repository is an independent open-source derivative built on top of [`yushui2022/Moltskin-Browser`](https://github.com/yushui2022/Moltskin-Browser) (`v1.0.21`, MIT License). Original copyrights, `LICENSE`, and `TRADEMARK.md` are fully preserved; this fork is not an official upstream distribution.
+>
+> **Secondary Development Additions in This Fork:**
+> 1. **Hubstudio Local API Compatibility Layer & Loopback Bridge (`127.0.0.1:6873`)** — Added `moltskin/services/core/hubstudio_compat.py` and `moltskin/services/routers/hubstudio_compat.py` (`/api/v1/compat/hubstudio/*` + opt-in loopback bridge, OFF by default) supporting `/status`, `/api/v1/env/{create,list,detail,update,del}`, `/api/v1/browser/{start,stop,stop-all,all-browser-status}`, and `/api/v1/group/{list,create}`, with graceful fallback to direct mode when `proxyInfo` is missing and full RBAC / per-profile ACL / DNS-rebinding guards.
+> 2. **UI vs. API/Script Tab-Snapshot Lifecycle Routing** — Added `moltskin/services/core/tab_snapshots.py` integrated into launcher start/stop/exit and portable backups:
+>    - Stopping a profile from the panel UI freezes open HTTP(S) tabs via CDP so the next UI launch restores them.
+>    - Manually closing the last browser tab/window records an empty `manual-close` snapshot so closed URLs do not resurrect.
+>    - API, compatibility bridge (`AdsPower` / `BitBrowser` / `Hubstudio`), CLI, MCP, and automation launches run in `api` mode (clean cold start without inheriting UI tab snapshots or `--restore-last-session`, and stopping never overwrites frozen UI snapshots).
+>    - Added `GET /api/v1/profiles/{id}/tab-snapshot` and `DELETE /api/v1/profiles/{id}/tab-snapshot`, plus optional `launch_mode` / `freeze_tabs` parameters.
+> 3. **Strict Offline Privacy Guardrails & Offline SVG Icon Fallback** — Added `offline_privacy_mode`, `disable_update_checks`, and `ui_tab_snapshot_enabled` settings (`GET /api/v1/system/privacy-guardrails`, `PUT /api/v1/settings`) to hard-block external GitHub update checks and host direct-IP probes with zero outbound HTTP calls, plus a capture-phase local SVG fallback in `web/js/core.js` for failed remote `<img>` elements.
+> 4. **Pre-Change Atomic Snapshot, Dry-Run, SHA-256 Verify & Rollback CLI** — Added `scripts/moltskin_safe_ops.py` (`snapshot`, `verify`, `restore`, `list`) supporting `--dry-run`, atomic temp-file replacement, companion `.sha256` & `.manifest.json` (including installed Chromium kernel binary digests), automatic `pre-restore` safety backups, and `ops-verification.json` audit logging.
+
+---
+
 **Moltskin** is a local-first, MIT open-source **anti-detect fingerprint browser** built on patched Chromium `159`. Each window runs in an isolated profile directory with its own coherent hardware/OS fingerprint, cookies, and proxy — designed both for **visual multi-account operations** and as a **profile-isolated browser for Antigravity, Claude Code, Codex, Cursor, and Playwright**.
 
 > **🤖 Using with Antigravity (`agy`), Claude Code, or Codex (Zero-GUI)?** Paste this prompt to your AI agent: *"Clone `https://github.com/yushui2022/Moltskin-Browser`, read [`docs/AI_QUICKSTART.md`](docs/AI_QUICKSTART.md) to install the prebuilt kernel & background daemon, and set up isolated browser profiles for my tasks."* — **AI Jump Links**: [AI Zero-GUI Quickstart & Posting Playbook](docs/AI_QUICKSTART.md) · [`SKILL.md`](skills/moltskin-browser/SKILL.md) · [`llms.txt`](llms.txt)
@@ -59,7 +75,7 @@
 - **Zero-Extension Native Chrome Translate**: Built-in address-bar and right-click full-page translation (**Replace** or **Bilingual** view) with local SQLite caching, routed strictly through each window's bound proxy without altering `navigator.language` or `Accept-Language`.
 - **Batch Operations & 1-Click Migration**: Batch proxy/tag/startup/cache tools, extension auto-mount, local encrypted credential Vault with 2FA TOTP autofill, multi-window Synchronizer, Excel/CSV/AdsPower/BitBrowser import, and AdsPower / BitBrowser Local API compatibility bridges.
 - **Built-In & External AI Control**: Multi-provider API switcher (`Import API-Key`) and Side Agent with human-approval gates for sensitive actions, plus `moltskin-browser` CLI, `moltskin-mcp`, and 3-line Playwright / `browser-use` / Stagehand CDP integration.
-- **100% Local-First & Permanently Free**: FastAPI local daemon on `127.0.0.1` (`23 Modular APIRouters`) backed by SQLite WAL and OS Keychain / Windows DPAPI secret encryption — no cloud account, no telemetry, and no paid tiers or in-app purchases.
+- **100% Local-First & Permanently Free**: FastAPI local daemon on `127.0.0.1` (`24 Modular APIRouters`) backed by SQLite WAL and OS Keychain / Windows DPAPI secret encryption — no cloud account, no telemetry, and no paid tiers or in-app purchases.
 
 ---
 
@@ -149,7 +165,7 @@ command = "/path/to/Moltskin-Browser/.venv/bin/moltskin-mcp"
 | :--- | :--- | :--- |
 | **Official Website & Tutorials** | Product overview, visual walkthroughs & step-by-step multi-account / AI tutorials | [moltskin.org](https://moltskin.org/en/) · [中文官网](https://moltskin.org/zh/) · [Tutorials](https://moltskin.org/en/tutorials/) |
 | **AI Agent Playbook** | Zero-GUI bootstrap, programmatic profile/proxy/2FA setup & multi-window posting templates | [docs/AI_QUICKSTART.md](docs/AI_QUICKSTART.md) · [`SKILL.md`](skills/moltskin-browser/SKILL.md) · [`llms.txt`](llms.txt) |
-| **Architecture & API** | 3-layer local service (`23 modular FastAPI domain APIRouters`), REST API, CLI & Open-Core plugins | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/API.md](docs/API.md) · [docs/cli-reference.md](docs/cli-reference.md) |
+| **Architecture & API** | 3-layer local service (`24 modular FastAPI domain APIRouters`), REST API, CLI & Open-Core plugins | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/API.md](docs/API.md) · [docs/cli-reference.md](docs/cli-reference.md) |
 | **Chromium C++ Kernel** | Standalone bare-kernel flags (`--moltskin-*` / `moltskin kernel-args`), 10 C++ patches, surface map & build guide | [Standalone Kernel Guide](docs/KERNEL_STANDALONE.md) · [chromium/README.md](chromium/README.md) · [Coverage](chromium/fingerprint-coverage.md) · [SLA](chromium/UPSTREAM_SLA.md) |
 | **Verification & Security** | Local self-check (`python3 scripts/verify_moltskin.py`), verification reports, benchmarks & threat model | [docs/VERIFICATION.md](docs/VERIFICATION.md) · [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [SECURITY.md](SECURITY.md) |
 | **Release History** | Full version history and upgrade notes | [CHANGELOG.md](CHANGELOG.md) |

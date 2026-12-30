@@ -901,3 +901,30 @@ document.querySelectorAll("[data-goto]").forEach((el) => {
   });
 });
 
+// Offline-resilient local SVG fallback for failed remote/site <img> elements.
+// Uses capture phase because `error` events on <img> do not bubble.
+const _OFFLINE_IMG_FALLBACK_SVG =
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">' +
+      '<rect x="2" y="2" width="20" height="20" rx="6" fill="#e2e8f0"/>' +
+      '<circle cx="12" cy="12" r="5" stroke="#64748b" stroke-width="1.6"/>' +
+      '<path d="M7.5 12h9M12 7.2c1.4 1.3 2.1 2.9 2.1 4.8s-.7 3.5-2.1 4.8c-1.4-1.3-2.1-2.9-2.1-4.8s.7-3.5 2.1-4.8Z" stroke="#64748b" stroke-width="1.3"/>' +
+    "</svg>"
+  );
+
+document.addEventListener(
+  "error",
+  (ev) => {
+    const target = ev && ev.target;
+    if (!target || target.tagName !== "IMG") return;
+    if (target.dataset && target.dataset.offlineFallback === "1") return;
+    const src = String(target.getAttribute("src") || "").trim();
+    if (!src || src.startsWith("data:") || src.startsWith("blob:")) return;
+    if (target.dataset) target.dataset.offlineFallback = "1";
+    target.src = _OFFLINE_IMG_FALLBACK_SVG;
+  },
+  true
+);
+
+

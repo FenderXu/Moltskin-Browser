@@ -59,7 +59,7 @@
 - **Traduction Chrome native sans extension** : traduction de page entière intégrée, depuis la barre d'adresse et le clic droit (vue **Remplacer** ou **Bilingue**), avec cache SQLite local, acheminée strictement via le proxy lié à chaque fenêtre sans modifier `navigator.language` ni `Accept-Language`.
 - **Opérations par lots et migration en 1 clic** : outils par lots pour proxys/étiquettes/démarrage/cache, montage automatique des extensions, coffre d'identifiants local chiffré avec remplissage automatique TOTP 2FA, synchroniseur multi-fenêtre, import Excel/CSV/AdsPower/BitBrowser, et ponts de compatibilité avec les API locales AdsPower / BitBrowser.
 - **Contrôle IA intégré et externe** : sélecteur d'API multi-fournisseurs (`Import API-Key`) et Side Agent avec validations humaines pour les actions sensibles, plus le CLI `moltskin-browser`, `moltskin-mcp`, et une intégration CDP Playwright / `browser-use` / Stagehand en 3 lignes.
-- **100 % local d'abord et gratuit en permanence** : démon local FastAPI sur `127.0.0.1` (`23 Modular APIRouters`) appuyé par SQLite WAL et le chiffrement des secrets via le trousseau du système / Windows DPAPI — aucun compte cloud, aucune télémétrie, et aucun niveau payant ni achat intégré.
+- **100 % local d'abord et gratuit en permanence** : démon local FastAPI sur `127.0.0.1` (`24 Modular APIRouters`) appuyé par SQLite WAL et le chiffrement des secrets via le trousseau du système / Windows DPAPI — aucun compte cloud, aucune télémétrie, et aucun niveau payant ni achat intégré.
 
 ---
 
@@ -149,7 +149,7 @@ command = "/path/to/Moltskin-Browser/.venv/bin/moltskin-mcp"
 | :--- | :--- | :--- |
 | **Site officiel et tutoriels** | Présentation du produit, visites visuelles et tutoriels multi-compte / IA pas à pas | [moltskin.org](https://moltskin.org/en/) · [中文官网](https://moltskin.org/zh/) · [Tutoriels](https://moltskin.org/en/tutorials/) |
 | **Guide pour agents IA** | Amorçage sans interface, configuration programmatique profils/proxys/2FA et modèles de publication multi-fenêtre | [docs/AI_QUICKSTART.md](../AI_QUICKSTART.md) · [`SKILL.md`](../../skills/moltskin-browser/SKILL.md) · [`llms.txt`](../../llms.txt) |
-| **Architecture et API** | Service local en 3 couches (`23 modular FastAPI domain APIRouters`), API REST, CLI et plugins Open-Core | [docs/ARCHITECTURE.md](../ARCHITECTURE.md) · [docs/API.md](../API.md) · [docs/cli-reference.md](../cli-reference.md) |
+| **Architecture et API** | Service local en 3 couches (`24 modular FastAPI domain APIRouters`), API REST, CLI et plugins Open-Core | [docs/ARCHITECTURE.md](../ARCHITECTURE.md) · [docs/API.md](../API.md) · [docs/cli-reference.md](../cli-reference.md) |
 | **Noyau Chromium C++** | Noyau autonome (`--moltskin-*` / `moltskin kernel-args`), 10 correctifs C++, couverture et guide de compilation | [Noyau autonome](../KERNEL_STANDALONE.md) · [chromium/README.md](../../chromium/README.md) · [Couverture](../../chromium/fingerprint-coverage.md) · [SLA](../../chromium/UPSTREAM_SLA.md) |
 | **Vérification et sécurité** | Auto-contrôle local (`python3 scripts/verify_moltskin.py`), rapports de vérification, benchmarks et modèle de menace | [docs/VERIFICATION.md](../VERIFICATION.md) · [docs/BENCHMARKS.md](../BENCHMARKS.md) · [SECURITY.md](../../SECURITY.md) |
 | **Historique des versions** | Historique complet des versions et notes de mise à niveau | [CHANGELOG.md](../../CHANGELOG.md) |

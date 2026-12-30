@@ -23,6 +23,7 @@ from moltskin import __version__
 from . import (
     adspower_compat,
     bitbrowser_compat,
+    hubstudio_compat,
     cdp,
     config,
     cookies as cookie_store,
@@ -208,6 +209,7 @@ async def lifespan(app: FastAPI):
             Thread(target=_auto_open_default, daemon=True).start()
         bitbrowser_compat.bridge.sync_from_db()
         adspower_compat.bridge.sync_from_db()
+        hubstudio_compat.bridge.sync_from_db()
         if db.get_setting("agent_skill_auto_sync", False):
             def _sync_optin_skills() -> None:
                 try:
@@ -218,7 +220,7 @@ async def lifespan(app: FastAPI):
                     pass
 
             Thread(target=_sync_optin_skills, daemon=True).start()
-        if db.get_setting("direct_ip_probe_enabled", True):
+        if db.get_setting("direct_ip_probe_enabled", True) and not db.get_setting("offline_privacy_mode", False):
             proxy_checker.warm_direct_ip_async()
     try:
         yield
@@ -234,6 +236,7 @@ async def lifespan(app: FastAPI):
         translator.stop_translate_gateway()
         bitbrowser_compat.bridge.stop()
         adspower_compat.bridge.stop()
+        hubstudio_compat.bridge.stop()
         memory_governor.stop()
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             try:

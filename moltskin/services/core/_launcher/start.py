@@ -13,7 +13,7 @@ from typing import Any
 
 from moltskin._platforms import current as host_platform
 
-from .. import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, profile_defaults, proxy_settings, translator
+from .. import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, profile_defaults, proxy_settings, tab_snapshots, translator
 from ..proxy_bridge import ProxyBridge, ProxyBridgeError
 from ..proxy_settings import chromium_proxy_server
 from ..secret_store import decrypt
@@ -24,11 +24,13 @@ from .lifecycle import (
     _PendingLaunch,
     _active_bridges,
     _active_session,
+    _api_sessions,
     _chromium_directory,
     _close_bridge,
     _enabled_extension_ids,
     _facade,
     _finish_session,
+    _frozen_tab_sessions,
     _headless_sessions,
     _monitor,
     _native_quit_sessions,
@@ -40,11 +42,24 @@ from .lifecycle import (
 )
 
 
-def launch(profile_id: str, actor: str = "local", *, background: bool = False, temporary_headless: bool = False) -> dict:
+def launch(
+    profile_id: str,
+    actor: str = "local",
+    *,
+    background: bool = False,
+    temporary_headless: bool = False,
+    launch_mode: str | None = None,
+) -> dict:
     pending = _PendingLaunch()
     try:
-        return _launch_impl(profile_id, actor=actor, background=background, pending=pending,
-                            temporary_headless=temporary_headless)
+        return _launch_impl(
+            profile_id,
+            actor=actor,
+            background=background,
+            pending=pending,
+            temporary_headless=temporary_headless,
+            launch_mode=launch_mode,
+        )
     except BaseException:
         try:
             pending.abort(profile_id)
@@ -108,6 +123,7 @@ def _launch_impl(
     background: bool = False,
     pending: _PendingLaunch,
     temporary_headless: bool = False,
+    launch_mode: str | None = None,
 ) -> dict:
     from .. import ai_web_ops, backup as backup_store, ecommerce_ops, team_sync
 
@@ -368,26 +384,56 @@ def _launch_impl(
             if candidate_ip:
                 webrtc_public_ip = candidate_ip
     startup_urls = json.loads(profile["startup_urls"] or "[]")
+    effective_launch_mode = tab_snapshots.classify_launch_mode(actor, launch_mode)
+    ui_tab_snapshot_enabled = bool(db.get_setting("ui_tab_snapshot_enabled", True))
+    ui_tab_snapshot = (
+        tab_snapshots.read_snapshot(profile_dir)
+        if (effective_launch_mode == "ui" and ui_tab_snapshot_enabled)
+        else None
+    )
     hibernated_tabs_raw = json.loads(profile["hibernated_tabs"] or "[]") if profile["hibernated_at"] else []
     restored_hib_urls = []
-    for tab in hibernated_tabs_raw:
-        if not isinstance(tab, dict):
-            continue
-        try:
-            restored_hib_urls.extend(config.validate_startup_urls([tab.get("url")]))
-        except ValueError:
-            # One unsupported tab must not make the entire profile unlaunchable.
-            continue
+    if effective_launch_mode == "ui":
+        for tab in hibernated_tabs_raw:
+            if not isinstance(tab, dict):
+                continue
+            try:
+                restored_hib_urls.extend(config.validate_startup_urls([tab.get("url")]))
+            except ValueError:
+                # One unsupported tab must not make the entire profile unlaunchable.
+                continue
+    ui_snapshot_urls = (
+        list(ui_tab_snapshot["urls"])
+        if (
+            ui_tab_snapshot is not None
+            and ui_tab_snapshot.get("frozen")
+            and ui_tab_snapshot.get("urls")
+            and not restored_hib_urls
+            and profile["startup_page"] != "custom"
+        )
+        else []
+    )
+    manual_close_empty = bool(
+        ui_tab_snapshot is not None
+        and not ui_tab_snapshot.get("frozen")
+        and ui_tab_snapshot.get("source") == "manual-close"
+    )
+    effective_restore_last_session = (
+        profile["startup_page"] == "restore"
+        and effective_launch_mode == "ui"
+        and not ui_snapshot_urls
+        and not manual_close_empty
+    )
     effective_custom_urls = (
         startup_urls
         if profile["startup_page"] == "custom"
-        else restored_hib_urls
+        else (restored_hib_urls or ui_snapshot_urls)
     )
     cookie_store.scrub_plaintext_cookies(profile_dir)
     pending_session_cookies = cookie_store.read_pending_session_cookies(profile_dir, strict=True)
     # Chromium rejects multiple command-line targets in headless mode. Reuse
     # the existing post-connect path for these and for larger saved tab sets.
-    needs_tab_restore = profile["startup_page"] != "restore" and (
+    needs_tab_restore = (not effective_restore_last_session) and (
         (headless and len(effective_custom_urls) > 1) or len(effective_custom_urls) > config.MAX_STARTUP_URLS
     )
     deferred_startup_urls = list(effective_custom_urls) if pending_session_cookies or needs_tab_restore else []
@@ -426,6 +472,8 @@ def _launch_impl(
         open_workbench = store_gate_active or (
             not headless
             and not restored_hib_urls
+            and not ui_snapshot_urls
+            and effective_launch_mode == "ui"
             and config.OPEN_MANAGER
             and profile["startup_page"] == "default"
             and launch_settings["open_manager_on_launch"]
@@ -478,7 +526,7 @@ def _launch_impl(
             geolocation_coords=geolocation_coords,
             webrtc_policy=webrtc_policy,
             webrtc_public_ip=webrtc_public_ip,
-            restore_last_session=profile["startup_page"] == "restore",
+            restore_last_session=effective_restore_last_session,
             startup_urls=(
                 ()
                 if store_gate_active
@@ -631,7 +679,7 @@ def _launch_impl(
         try:
             profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             (profile_dir / "DevToolsActivePort").unlink(missing_ok=True)
-            if current["startup_page"] != "restore":
+            if not effective_restore_last_session:
                 _clear_crash_exit_type(profile_dir)
             bm_rows = conn.execute(
                 "SELECT id, title, url, folder FROM bookmarks "
@@ -730,12 +778,14 @@ def _launch_impl(
         not headless
         and "--moltskin-quit-on-last-window-close" in command
     )
-    if headless or native_quit_active:
+    if headless or native_quit_active or effective_launch_mode == "api":
         with _window_watch_lock:
             if headless:
                 _headless_sessions.add(session_id)
             if native_quit_active:
                 _native_quit_sessions.add(session_id)
+            if effective_launch_mode == "api":
+                _api_sessions.add(session_id)
     thread_cls(target=monitor_fn, args=(session_id, profile_id, proc, None), daemon=True).start()
     # The monitor now owns final sync and lease release, even if a concurrent
     # stop() won the transition out of "starting" or subsequent UI work fails.
@@ -872,6 +922,7 @@ def _launch_impl(
         "profile_id": profile_id,
         "state": "running",
         "browser_version": browser_version,
+        "launch_mode": effective_launch_mode,
     }
     if cookie_warnings:
         payload["cookie_warnings"] = cookie_warnings

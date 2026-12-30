@@ -44,6 +44,22 @@
 
 ---
 
+> ### 二次开发说明（基于 [`yushui2022/Moltskin-Browser`](https://github.com/yushui2022/Moltskin-Browser)）
+>
+> **声明**：本仓库是基于上游开源项目 [`yushui2022/Moltskin-Browser`](https://github.com/yushui2022/Moltskin-Browser)（`v1.0.21`，MIT 协议）的独立开源二次开发衍生版本，完整保留原作者版权、`LICENSE` 与 `TRADEMARK.md` 声明，非官方发行版本。
+>
+> **本次二次开发新增内容：**
+> 1. **Hubstudio Local API 兼容层与本地回环桥接（`127.0.0.1:6873`）**：新增 `moltskin/services/core/hubstudio_compat.py` 与 `moltskin/services/routers/hubstudio_compat.py`（认证路由 `/api/v1/compat/hubstudio/*` + 可选回环端口桥，默认关闭），支持 `/status`、`/api/v1/env/{create,list,detail,update,del}`、`/api/v1/browser/{start,stop,stop-all,all-browser-status}`、`/api/v1/group/{list,create}`；兼容缺失 `proxyInfo` 自动回落无代理，并完整接入 RBAC 权限、每环境 ACL 与防 DNS Rebinding / 跨站校验。
+> 2. **人工 UI 与 API/脚本的标签页快照分流**：新增 `moltskin/services/core/tab_snapshots.py` 并集成至浏览器启动、关闭、自然退出及便携备份链路：
+>    - 人工从面板点击「停止」时，在关闭前通过 CDP 冻结当前打开的网页标签，下次 UI 启动自动恢复现场；
+>    - 手动关闭最后一个标签页/窗口自然退出时，写入空 `manual-close` 快照，下次打开保持干净不复活已关闭页面；
+>    - API、兼容桥（AdsPower / BitBrowser / Hubstudio）、CLI、MCP 与自动化脚本以 `api` 模式启动：不继承 UI 标签页快照、不触发 `--restore-last-session`，且关闭时不覆盖人工冻结的 UI 快照；
+>    - 新增 `GET/DELETE /api/v1/profiles/{id}/tab-snapshot` 接口，以及 `launch_mode` / `freeze_tabs` 控制参数。
+> 3. **严格离线隐私护栏与面板图标离线 SVG 回退**：新增 `offline_privacy_mode`、`disable_update_checks`、`ui_tab_snapshot_enabled` 系统开关及 `GET /api/v1/system/privacy-guardrails` 状态端点，开启后零外联硬阻断 GitHub 更新检查与宿主机直连 IP 探活；并在 `web/js/core.js` 中为加载失败的远程 `<img>` 增加捕获阶段本地内嵌 SVG 回退。
+> 4. **配置与内核变更前原子快照 / 干跑 / 校验 / 一键回滚 CLI**：新增 `scripts/moltskin_safe_ops.py`（`snapshot` / `verify` / `restore` / `list`），支持 `--dry-run` 预检、临时文件原子替换、生成 `.sha256` 与 `.manifest.json`（含已安装 Chromium 内核二进制哈希）、恢复前自动创建 `pre-restore` 安全回退点及 `ops-verification.json` 验收台账。
+
+---
+
 **Moltskin** 是一款本地优先、MIT 开源的**防关联指纹浏览器**（基于自研 C++ 补丁的 Chromium `159` 内核）。每个窗口运行在物理隔离的配置目录中，拥有自洽的硬件/系统指纹、独立 Cookie 与专属代理——既可作为开箱即用的**多账号桌面浏览器**，也可作为 **Antigravity、Claude Code、Codex、Cursor 与 Playwright** 的隔离浏览器底座。
 
 > **🤖 直接把仓库交给 Antigravity（`agy`）/ Claude Code / Codex 全自动部署与发帖（免手点面板）？** 直接把这句发给你的 AI：*「把 `https://github.com/yushui2022/Moltskin-Browser` 拉到本地，按仓库里的 [`docs/i18n/AI_QUICKSTART.zh-CN.md`](AI_QUICKSTART.zh-CN.md) 自动装好预编译内核与后台服务，帮我建好隔离窗口执行任务。」* —— **AI 直达入口**：[AI 零面板自动部署与发帖手册](AI_QUICKSTART.zh-CN.md) · [`SKILL.md`](../../skills/moltskin-browser/SKILL.md) · [`llms.txt`](../../llms.txt)
@@ -59,7 +75,7 @@
 - **零插件 Chrome 原生整页翻译**：无需安装扩展即可使用地址栏翻译图标与右键一键整页翻译（支持**原生替换 / 双语对照**与本地 SQLite 缓存），所有翻译请求严格跟随当前窗口绑定的代理转发，且不改动窗口指纹语言头。
 - **批量运维与平滑迁移**：支持主列表批量改代理、批量标签/起始页、保留登录态清缓存、扩展新建自动挂载、本地加密密码保险箱与 2FA 自动填表、多窗口同步器，以及 Excel/CSV/AdsPower/BitBrowser 导入与本地 API 兼容桥。
 - **内置多窗 AI 与外部 Agent 接入**：内置多供应商 API-Key 切换中枢与带高危操作人工审批的右侧 AI 助手；同时提供 `moltskin-browser` CLI、`moltskin-mcp` 及 3 行代码直连 Playwright / `browser-use` / Stagehand。
-- **100% 本地优先 · 永久开源无内购**：基于本机 `127.0.0.1` FastAPI 服务（`23 个模块化 APIRouter`）、SQLite WAL 与系统 Keychain / Windows DPAPI 密钥加密——无需注册云端账号、零遥测、永久开源且无任何付费内购。
+- **100% 本地优先 · 永久开源无内购**：基于本机 `127.0.0.1` FastAPI 服务（`24 个模块化 APIRouter`）、SQLite WAL 与系统 Keychain / Windows DPAPI 密钥加密——无需注册云端账号、零遥测、永久开源且无任何付费内购。
 
 ---
 
@@ -149,7 +165,7 @@ command = "/path/to/Moltskin-Browser/.venv/bin/moltskin-mcp"
 | :--- | :--- | :--- |
 | **官方网站与实战攻略** | 产品介绍、图文上手指南与多账号 / AI Agent 实战教程 | [moltskin.org/zh](https://moltskin.org/zh/) · [实战攻略](https://moltskin.org/zh/tutorials/) · [English](https://moltskin.org/en/) |
 | **AI 零面板实战手册** | 外部 Agent 30 秒免面板装机、代码建窗绑代理、首次扫码交接与多窗口发帖模板 | [AI_QUICKSTART.zh-CN.md](AI_QUICKSTART.zh-CN.md) · [`SKILL.md`](../../skills/moltskin-browser/SKILL.md) · [`llms.txt`](../../llms.txt) |
-| **架构与 API** | 本地三层服务架构（`23 个模块化业务域 FastAPI APIRouter`）、REST API、CLI 与插件机制 | [ARCHITECTURE.md](../ARCHITECTURE.md) · [API.md](../API.md) · [CLI 文档](cli-reference.zh-CN.md) |
+| **架构与 API** | 本地三层服务架构（`24 个模块化业务域 FastAPI APIRouter`）、REST API、CLI 与插件机制 | [ARCHITECTURE.md](../ARCHITECTURE.md) · [API.md](../API.md) · [CLI 文档](cli-reference.zh-CN.md) |
 | **Chromium C++ 内核** | 独立裸内核直连参数（`--moltskin-*` / `moltskin kernel-args`）、10 组 C++ 补丁、指纹覆盖与编译指南 | [独立内核指南](KERNEL_STANDALONE.zh-CN.md) · [内核说明](chromium-README.zh-CN.md) · [指纹覆盖](fingerprint-coverage.zh-CN.md) · [上游 SLA](../../chromium/UPSTREAM_SLA.md) |
 | **自验、报告与安全** | 本地一键自验脚本（`python3 scripts/verify_moltskin.py`）、验证记录与安全边界 | [VERIFICATION.zh-CN.md](VERIFICATION.zh-CN.md) · [BENCHMARKS.md](../BENCHMARKS.md) · [SECURITY.md](../../SECURITY.md) |
 | **更新日志** | 历次版本更新与修复记录 | [CHANGELOG.md](../../CHANGELOG.md) |

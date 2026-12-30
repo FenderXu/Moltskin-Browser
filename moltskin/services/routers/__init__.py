@@ -5,6 +5,7 @@ from __future__ import annotations
 from .agent_skills import router as agent_skills_router
 from .backup_sync import router as backup_sync_router
 from .bitbrowser_compat import router as bitbrowser_compat_router
+from .hubstudio_compat import router as hubstudio_compat_router
 from .cookies import router as cookies_router
 from .extensions import router as extensions_router
 from .groups import router as groups_router
@@ -28,6 +29,7 @@ ALL_ROUTERS = (
     table_import_router,
     team_sync_router,
     bitbrowser_compat_router,
+    hubstudio_compat_router,
     groups_router,
     proxies_router,
     sessions_logs_router,
@@ -51,6 +53,7 @@ __all__ = [
     "agent_skills_router",
     "backup_sync_router",
     "bitbrowser_compat_router",
+    "hubstudio_compat_router",
     "cookies_router",
     "extensions_router",
     "groups_router",

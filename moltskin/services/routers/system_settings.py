@@ -804,6 +804,9 @@ def put_settings(request: Request, payload: dict[str, Any]):
                 "keep_background_windows_active",
                 "direct_ip_probe_enabled",
                 "proxy_external_intel_enabled",
+                "offline_privacy_mode",
+                "disable_update_checks",
+                "ui_tab_snapshot_enabled",
                 "ai_block_external_secret_routes",
                 "ai_redact_page_secrets",
                 "ai_protect_default_browser",
@@ -832,7 +835,40 @@ def put_settings(request: Request, payload: dict[str, Any]):
                 _sync_background_resident_flag(bool(value))
             elif key == "ui_mode":
                 _sync_panel_ui_mode(str(value))
+            elif key in ("offline_privacy_mode", "disable_update_checks"):
+                _UPDATE_CACHE["ts"] = 0.0
+                _UPDATE_CACHE["data"] = None
     return get_settings(request)
+
+
+@router.get("/api/v1/system/privacy-guardrails")
+def get_privacy_guardrails():
+    """Return effective offline/privacy guardrail switches and runtime enforcement state."""
+    cfg = db.get_settings(
+        {
+            "offline_privacy_mode": False,
+            "disable_update_checks": False,
+            "direct_ip_probe_enabled": True,
+            "proxy_external_intel_enabled": False,
+            "ui_tab_snapshot_enabled": True,
+        }
+    )
+    offline_on = bool(cfg["offline_privacy_mode"])
+    disable_upd = bool(cfg["disable_update_checks"])
+    direct_on = bool(cfg["direct_ip_probe_enabled"])
+    ext_intel = bool(cfg["proxy_external_intel_enabled"])
+    return {
+        "data": {
+            "offline_privacy_mode": offline_on,
+            "disable_update_checks": disable_upd,
+            "direct_ip_probe_enabled": direct_on,
+            "proxy_external_intel_enabled": ext_intel,
+            "ui_tab_snapshot_enabled": bool(cfg["ui_tab_snapshot_enabled"]),
+            "effective_update_checks_blocked": offline_on or disable_upd,
+            "effective_direct_ip_probe_blocked": offline_on or (not direct_on),
+            "effective_external_intel_blocked": offline_on or (not ext_intel),
+        }
+    }
 
 
 _GITHUB_RELEASES_API = "https://api.github.com/repos/yushui2022/Moltskin-Browser/releases?per_page=12"

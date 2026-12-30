@@ -44,6 +44,20 @@ def has_fresh_direct_ip_failure(
 ) -> bool:
     """Return True if a recent direct-IP probe for the current system proxy failed within cooldown."""
     chan = (channel or "ipinfo").strip().lower() or "ipinfo"
+    if not is_direct_ip_probe_allowed():
+        return {
+            "ok": False,
+            "status": "disabled",
+            "channel": chan,
+            "exit_ip": None,
+            "country": None,
+            "region": None,
+            "city": None,
+            "timezone": None,
+            "locale": None,
+            "latency_ms": None,
+            "error": "已禁用宿主机直连 IP 探活（offline_privacy_mode=true 或 direct_ip_probe_enabled=false）",
+        }
     sys_proxy = _facade("_system_proxy_url", _system_proxy_url)()
     cache_key = f"{chan}|{sys_proxy or 'direct'}"
     ttl = _DIRECT_FAIL_CACHE_TTL_SEC if max_age is None else max(0.0, float(max_age))
@@ -56,10 +70,20 @@ def has_fresh_direct_ip_failure(
         return item.get("status") == "failed" and (now - ts) < ttl
 
 
+def is_direct_ip_probe_allowed() -> bool:
+    """Return False when direct host IP probing is disabled or strict offline privacy mode is on."""
+    try:
+        if bool(db.get_setting("offline_privacy_mode", False)):
+            return False
+        return bool(db.get_setting("direct_ip_probe_enabled", True))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def warm_direct_ip_async(channel: str = "ipinfo") -> None:
     """Refresh the host direct-IP cache asynchronously in a single deduplicated daemon thread."""
     global _direct_warm_inflight
-    if not bool(db.get_setting("direct_ip_probe_enabled", True)):
+    if not is_direct_ip_probe_allowed():
         return
     with _direct_warm_lock:
         if _direct_warm_inflight:
@@ -160,6 +184,20 @@ def check_direct_ip(
     networks never stall profile launch for 15-20s.
     """
     chan = (channel or "ipinfo").strip().lower() or "ipinfo"
+    if not is_direct_ip_probe_allowed():
+        return {
+            "ok": False,
+            "status": "disabled",
+            "channel": chan,
+            "exit_ip": None,
+            "country": None,
+            "region": None,
+            "city": None,
+            "timezone": None,
+            "locale": None,
+            "latency_ms": None,
+            "error": "已禁用宿主机直连 IP 探活（offline_privacy_mode=true 或 direct_ip_probe_enabled=false）",
+        }
     sys_proxy = _facade("_system_proxy_url", _system_proxy_url)()
     cache_key = f"{chan}|{sys_proxy or 'direct'}"
     ttl = _DIRECT_CACHE_TTL_SEC if max_age is None else max(0.0, float(max_age))

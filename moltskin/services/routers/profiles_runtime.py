@@ -23,6 +23,7 @@ from ..core import (
     recycle,
     security,
     selftest,
+    tab_snapshots,
     window_manager,
 )
 from ..core.profile_helpers import (
@@ -37,11 +38,25 @@ from ..core.profile_helpers import (
 router = APIRouter(tags=["profiles-runtime"])
 
 @router.post("/api/v1/profiles/{profile_id}/launch")
-def launch_profile(profile_id: str, payload: dict[str, Any] | None = Body(default=None)):
+def launch_profile(
+    profile_id: str,
+    request: Request = None,
+    payload: dict[str, Any] | None = Body(default=None),
+):
     get_profile_row(profile_id)
-    background = bool((payload or {}).get("background", False))
+    body = payload or {}
+    background = bool(body.get("background", False))
+    launch_mode = body.get("launch_mode")
+    if launch_mode is None and request is not None:
+        auth_ctx = getattr(request.state, "auth", None)
+        agent_hdr = request.headers.get("x-moltskin-agent", "").strip()
+        if security.is_external_ai_caller(auth_ctx, agent_hdr):
+            launch_mode = "api"
     try:
-        result = launcher.launch(profile_id, background=background)
+        if launch_mode is not None:
+            result = launcher.launch(profile_id, background=background, launch_mode=str(launch_mode))
+        else:
+            result = launcher.launch(profile_id, background=background)
     except launcher.LaunchError as exc:
         raise_launch_error(exc)
     return {"data": result}
@@ -116,7 +131,7 @@ def focus_profile(profile_id: str, payload: dict[str, Any] | None = Body(default
 
 
 @router.post("/api/v1/profiles/{profile_id}/stop")
-def stop_profile(profile_id: str):
+def stop_profile(profile_id: str, payload: dict[str, Any] | None = Body(default=None)):
     with db.session() as conn:
         row = conn.execute(
             "SELECT * FROM sessions WHERE profile_id=? AND state IN ('starting','running','stopping') "
@@ -127,11 +142,38 @@ def stop_profile(profile_id: str):
         raise HTTPException(409, detail={"code": "NOT_RUNNING", "message": "该环境未在运行"})
     live_view.live_manager.stop(profile_id)
     memory_governor.clear_agent_control(profile_id)
+    body = payload if isinstance(payload, dict) else {}
+    freeze_tabs = body.get("freeze_tabs")
     try:
-        result = launcher.stop(row["id"])
+        if freeze_tabs is not None:
+            result = launcher.stop(row["id"], freeze_tabs=bool(freeze_tabs))
+        else:
+            result = launcher.stop(row["id"])
     except launcher.LaunchError as exc:
         raise_launch_error(exc)
     return {"data": result}
+
+
+@router.get("/api/v1/profiles/{profile_id}/tab-snapshot")
+def get_profile_tab_snapshot(profile_id: str):
+    row = get_profile_row(profile_id)
+    profile_dir = config.stored_profile_directory(str(row["id"]), str(row["user_data_dir"]))
+    snap = tab_snapshots.read_snapshot(profile_dir)
+    return {
+        "data": {
+            "profile_id": profile_id,
+            "enabled": bool(db.get_setting("ui_tab_snapshot_enabled", True)),
+            "snapshot": snap,
+        }
+    }
+
+
+@router.delete("/api/v1/profiles/{profile_id}/tab-snapshot")
+def delete_profile_tab_snapshot(profile_id: str):
+    row = get_profile_row(profile_id)
+    profile_dir = config.stored_profile_directory(str(row["id"]), str(row["user_data_dir"]))
+    cleared = tab_snapshots.clear_snapshot(profile_dir)
+    return {"data": {"profile_id": profile_id, "cleared": cleared}}
 
 
 @router.get("/api/v1/profiles/{profile_id}/status")

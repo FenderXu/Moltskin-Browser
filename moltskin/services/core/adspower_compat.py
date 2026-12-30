@@ -1198,6 +1198,10 @@ def save_bridge_config(enabled: bool, port: int = DEFAULT_BRIDGE_PORT) -> dict[s
     bb_status = bitbrowser_compat.bridge.status()
     if bb_status.get("enabled") and int(bb_status.get("port") or 0) == int(port):
         raise ValueError(f"端口 {port} 已分配给 BitBrowser 兼容端口，请更换其他端口")
+    from . import hubstudio_compat
+    hs_status = hubstudio_compat.bridge.status()
+    if hs_status.get("enabled") and int(hs_status.get("port") or 0) == int(port):
+        raise ValueError(f"端口 {port} 已分配给 Hubstudio 兼容端口，请更换其他端口")
     cfg = {"enabled": bool(enabled), "port": int(port)}
     db.set_setting(BRIDGE_SETTING_KEY, cfg)
     return cfg
@@ -1310,6 +1314,11 @@ class AdsPowerBridgeManager:
         bb_st = bitbrowser_compat.bridge.status()
         if bb_st.get("running") and int(bb_st.get("port") or 0) == int(port):
             self._last_error = f"端口 {port} 已被 BitBrowser 兼容端口占用"
+            raise ValueError(self._last_error)
+        from . import hubstudio_compat
+        hs_st = hubstudio_compat.bridge.status()
+        if hs_st.get("running") and int(hs_st.get("port") or 0) == int(port):
+            self._last_error = f"端口 {port} 已被 Hubstudio 兼容端口占用"
             raise ValueError(self._last_error)
         with self._lock:
             if self._server is not None and self._port == port:

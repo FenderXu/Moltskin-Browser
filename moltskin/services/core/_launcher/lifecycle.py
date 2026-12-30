@@ -15,7 +15,7 @@ from typing import Any
 
 from moltskin._platforms import current as host_platform
 
-from .. import cdp, chromium, config, cookies as cookie_store, db, proxy_settings
+from .. import cdp, chromium, config, cookies as cookie_store, db, proxy_settings, tab_snapshots
 from ..proxy_bridge import ProxyBridge
 
 ACTIVE_STATES = ("starting", "running", "stopping")
@@ -24,6 +24,8 @@ _window_watch_lock = Lock()
 _window_watch_state: dict[str, dict[str, Any]] = {}
 _headless_sessions: set[str] = set()
 _native_quit_sessions: set[str] = set()
+_frozen_tab_sessions: set[str] = set()
+_api_sessions: set[str] = set()
 _REAL_EXPORT_LIVE_COOKIES = cdp.export_live_cookies
 _REAL_CLOSE_BROWSER = cdp.close_browser
 
@@ -157,6 +159,10 @@ def _finish_session(
         _window_watch_state.pop(session_id, None)
         _headless_sessions.discard(session_id)
         _native_quit_sessions.discard(session_id)
+        was_frozen_tabs = session_id in _frozen_tab_sessions
+        _frozen_tab_sessions.discard(session_id)
+        was_api_session = session_id in _api_sessions
+        _api_sessions.discard(session_id)
     blocked = ""
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -181,6 +187,12 @@ def _finish_session(
             try:
                 directory = config.stored_profile_directory(profile_id, entry["user_data_dir"])
                 cookie_store.confirm_empty_after_exit(directory, entry["started_at"])
+                if (
+                    not was_frozen_tabs
+                    and not was_api_session
+                    and bool(db.get_setting("ui_tab_snapshot_enabled", True))
+                ):
+                    tab_snapshots.write_snapshot(directory, [], frozen=False, source="manual-close")
             except Exception:
                 code = "SNAPSHOT_UNCONFIRMED"
                 message = blocked = "无法确认窗口的最后一次保存，已保留上一版本。请从面板重新打开并关闭窗口。"
@@ -313,7 +325,7 @@ class _PendingLaunch:
                 self.bridge_sid = None
 
 
-def stop_profile(profile_id: str, actor: str = "local") -> dict:
+def stop_profile(profile_id: str, actor: str = "local", *, freeze_tabs: bool | None = None) -> dict:
     """按环境关闭：找到该环境当前活跃的会话再停。"""
     with db.session() as conn:
         row = conn.execute(
@@ -323,7 +335,10 @@ def stop_profile(profile_id: str, actor: str = "local") -> dict:
         ).fetchone()
     if row is None:
         raise LaunchError("NOT_RUNNING", "该环境未在运行", 409)
-    return _facade("stop", stop)(row["id"], actor=actor)
+    stop_fn = _facade("stop", stop)
+    if freeze_tabs is not None:
+        return stop_fn(row["id"], actor=actor, freeze_tabs=freeze_tabs)
+    return stop_fn(row["id"], actor=actor)
 
 
 def _save_portable_snapshot(
@@ -371,7 +386,13 @@ def _save_portable_snapshot(
     return False
 
 
-def stop(session_id: str, actor: str = "local", *, retry_snapshot: bool = False) -> dict:
+def stop(
+    session_id: str,
+    actor: str = "local",
+    *,
+    retry_snapshot: bool = False,
+    freeze_tabs: bool | None = None,
+) -> dict:
     session_alive = _facade("_session_alive", _session_alive)
     recover_exit = _facade("_recover_exit", _recover_exit)
     finish_session = _facade("_finish_session", _finish_session)
@@ -422,6 +443,29 @@ def stop(session_id: str, actor: str = "local", *, retry_snapshot: bool = False)
                 {"session_id": session_id, "reason": "pending_cookies_present"},
                 actor=actor,
             )
+        # Freeze live tabs before closing when stopped from UI so next UI launch restores them.
+        if (
+            cdp_state["available"]
+            and bool(db.get_setting("ui_tab_snapshot_enabled", True))
+            and tab_snapshots.is_ui_freeze_actor(actor, freeze_tabs)
+        ):
+            with _window_watch_lock:
+                is_api_sess = session_id in _api_sessions
+            if not is_api_sess or freeze_tabs is True:
+                cap_timeout = max(0.3, min(2.0, cdp_deadline - time.monotonic()))
+                captured_urls = tab_snapshots.capture_from_cdp(profile_dir, timeout=cap_timeout)
+                if captured_urls is not None:
+                    try:
+                        tab_snapshots.write_snapshot(
+                            profile_dir,
+                            captured_urls,
+                            frozen=True,
+                            source=f"ui-stop:{actor}",
+                        )
+                        with _window_watch_lock:
+                            _frozen_tab_sessions.add(session_id)
+                    except OSError:
+                        pass
         # CDP Browser.close is graceful on every platform and is the only
         # graceful option for headless profiles, which have no window to close.
         cdp_closed = False
